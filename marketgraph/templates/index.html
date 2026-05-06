@@ -1,0 +1,299 @@
+<!-- AI Disclosure Statement -->
+<!-- I used Claude as a technical assistant specifically for debugging and refining existing code segments. All core logic, architectural design, and the initial approach were developed and implemented entirely by the author. Furthermore, all source code, inline comments, and documentation (README) were manually authored without generative assistance. -->
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MarketGraph</title>
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <style>
+    /* ── Reset & base ─────────────────────────────────── */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: "Segoe UI", system-ui, sans-serif;
+      background: #f0f2f5;
+      color: #1a1a2e;
+      min-height: 100vh;
+    }
+
+    /* ── Header ───────────────────────────────────────── */
+    header {
+      background: linear-gradient(135deg, #1a3a6b 0%, #2563a8 100%);
+      color: white;
+      padding: 18px 32px;
+      display: flex;
+      align-items: baseline;
+      gap: 16px;
+    }
+    header h1 { font-size: 1.5rem; font-weight: 700; letter-spacing: -0.5px; }
+    header p  { font-size: 0.85rem; opacity: 0.75; }
+
+    /* ── Meta bar ─────────────────────────────────────── */
+    .meta-bar {
+      background: white;
+      border-bottom: 1px solid #e2e8f0;
+      padding: 8px 32px;
+      display: flex;
+      gap: 32px;
+      font-size: 0.8rem;
+      color: #64748b;
+    }
+    .meta-bar span b { color: #1a3a6b; }
+
+    /* ── Layout ───────────────────────────────────────── */
+    .layout {
+      display: grid;
+      grid-template-columns: 1fr 340px;
+      gap: 0;
+      height: calc(100vh - 100px);
+    }
+
+    /* ── Graph panel ──────────────────────────────────── */
+    #graph-container {
+      background: white;
+      border-right: 1px solid #e2e8f0;
+      padding: 12px;
+    }
+    #graph-plot { width: 100%; height: 100%; }
+
+    /* ── Side panel ───────────────────────────────────── */
+    .side-panel {
+      background: white;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 0;
+    }
+
+    /* ── Section ──────────────────────────────────────── */
+    .section {
+      border-bottom: 1px solid #e2e8f0;
+      padding: 16px;
+    }
+    .section h2 {
+      font-size: 0.75rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: #94a3b8;
+      margin-bottom: 10px;
+    }
+
+    /* ── Ranking list ─────────────────────────────────── */
+    .rank-list { list-style: none; display: flex; flex-direction: column; gap: 6px; }
+    .rank-list li {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 10px;
+      border-radius: 6px;
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      font-size: 0.85rem;
+    }
+    .rank-badge {
+      width: 24px; height: 24px;
+      border-radius: 50%;
+      background: #1a3a6b;
+      color: white;
+      font-size: 0.75rem;
+      font-weight: 700;
+      display: flex; align-items: center; justify-content: center;
+      flex-shrink: 0;
+    }
+    .rank-badge.r1 { background: #1a3a6b; }
+    .rank-badge.r2 { background: #2563a8; }
+    .rank-badge.r3 { background: #3b82c4; }
+    .rank-badge.r4 { background: #6aabdc; }
+    .rank-badge.r5 { background: #a8d4f5; color: #1a3a6b; }
+
+    /* ── Edge table ───────────────────────────────────── */
+    .edge-table { width: 100%; border-collapse: collapse; font-size: 0.78rem; }
+    .edge-table th {
+      text-align: left;
+      padding: 4px 6px;
+      color: #94a3b8;
+      font-weight: 600;
+      border-bottom: 1px solid #e2e8f0;
+    }
+    .edge-table td { padding: 5px 6px; border-bottom: 1px solid #f1f5f9; }
+    .edge-table tr:last-child td { border-bottom: none; }
+    .pill {
+      display: inline-block;
+      padding: 1px 7px;
+      border-radius: 999px;
+      font-size: 0.72rem;
+      font-weight: 600;
+    }
+    .pill.positive { background: #dcfce7; color: #15803d; }
+    .pill.negative { background: #fee2e2; color: #b91c1c; }
+
+    /* ── Correlation matrix ───────────────────────────── */
+    .corr-wrap { overflow-x: auto; }
+    .corr-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.7rem;
+    }
+    .corr-table th, .corr-table td {
+      padding: 4px 6px;
+      text-align: right;
+      border: 1px solid #e2e8f0;
+      white-space: nowrap;
+    }
+    .corr-table th { background: #f8fafc; font-weight: 600; color: #64748b; }
+    .corr-table td.self { color: #cbd5e1; }
+    .heat-pos { background: rgba(46,204,113,VAR); color: #15803d; font-weight: 600; }
+    .heat-neg { background: rgba(231,76,60,VAR); color: #b91c1c; font-weight: 600; }
+
+    /* ── Legend ───────────────────────────────────────── */
+    .legend { display: flex; gap: 16px; font-size: 0.75rem; color: #64748b; flex-wrap: wrap; }
+    .legend-item { display: flex; align-items: center; gap: 5px; }
+    .legend-dot {
+      width: 12px; height: 4px; border-radius: 2px;
+    }
+  </style>
+</head>
+<body>
+
+<header>
+  <h1>MarketGraph</h1>
+  <p>Financial Asset Influence Network &mdash; Kahn's Topological Analysis</p>
+</header>
+
+<div class="meta-bar">
+  <span>Date range: <b>{{ date_range[0] }}</b> &rarr; <b>{{ date_range[1] }}</b></span>
+  <span>Trading days: <b>{{ trading_days }}</b></span>
+  <span>Correlation threshold: <b>{{ threshold }}</b></span>
+  <span>Assets: <b>{{ symbols | length }}</b></span>
+</div>
+
+<div class="layout">
+
+  <!-- Graph -->
+  <div id="graph-container">
+    <div id="graph-plot"></div>
+  </div>
+
+  <!-- Side panel -->
+  <div class="side-panel">
+
+    <!-- Influence Ranking -->
+    <div class="section">
+      <h2>Influence Ranking (Kahn's Order)</h2>
+      <ul class="rank-list">
+        {% for row in rank_rows %}
+        <li>
+          <span class="rank-badge r{{ row.rank }}">{{ row.rank }}</span>
+          <span>{{ row.label }}</span>
+          <span style="margin-left:auto;font-size:0.7rem;color:#94a3b8">{{ row.symbol }}</span>
+        </li>
+        {% endfor %}
+      </ul>
+    </div>
+
+    <!-- Legend -->
+    <div class="section">
+      <h2>Legend</h2>
+      <div class="legend">
+        <div class="legend-item">
+          <div class="legend-dot" style="background:#2ecc71"></div>
+          <span>Positive correlation</span>
+        </div>
+        <div class="legend-item">
+          <div class="legend-dot" style="background:#e74c3c"></div>
+          <span>Negative correlation</span>
+        </div>
+        <div class="legend-item">
+          <div class="legend-dot" style="background:#1a3a6b;height:12px;border-radius:50%;width:12px"></div>
+          <span>Root influencer</span>
+        </div>
+        <div class="legend-item">
+          <div class="legend-dot" style="background:#a8d4f5;height:12px;border-radius:50%;width:12px"></div>
+          <span>Terminal node</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- DAG Edges -->
+    <div class="section">
+      <h2>DAG Edges (sorted by strength)</h2>
+      <table class="edge-table">
+        <thead>
+          <tr>
+            <th>From</th>
+            <th>To</th>
+            <th>Corr</th>
+            <th>Dir</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for e in edge_rows %}
+          <tr>
+            <td>{{ e.source }}</td>
+            <td>{{ e.target }}</td>
+            <td>{{ "%.4f" | format(e.weight) }}</td>
+            <td><span class="pill {{ e.sign }}">{{ "+" if e.weight > 0 else "" }}{{ "%.3f" | format(e.weight) }}</span></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    <!-- Correlation Matrix -->
+    <div class="section">
+      <h2>Lagged Correlation Matrix</h2>
+      <p style="font-size:0.7rem;color:#94a3b8;margin-bottom:8px">Row predicts column (next day)</p>
+      <div class="corr-wrap">
+        <table class="corr-table">
+          <thead>
+            <tr>
+              <th></th>
+              {% for s in corr_table.symbols %}
+              <th>{{ labels[s] }}</th>
+              {% endfor %}
+            </tr>
+          </thead>
+          <tbody>
+            {% for src in corr_table.symbols %}
+            <tr>
+              <th style="text-align:left">{{ labels[src] }}</th>
+              {% for tgt in corr_table.symbols %}
+                {% if src == tgt %}
+                <td class="self">---</td>
+                {% else %}
+                  {% set val = corr_table.rows[src][tgt] %}
+                  {% set intensity = [[(val | abs) * 2, 0] | max, 1] | min %}
+                  {% if val > 0 %}
+                  <td style="background:rgba(46,204,113,{{ intensity * 0.35 }});color:#15803d;font-weight:600">
+                  {% else %}
+                  <td style="background:rgba(231,76,60,{{ intensity * 0.35 }});color:#b91c1c;font-weight:600">
+                  {% endif %}
+                    {{ "%.3f" | format(val) }}
+                  </td>
+                {% endif %}
+              {% endfor %}
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<script>
+  const graphData = {{ graph_json | safe }};
+  Plotly.newPlot("graph-plot", graphData.data, graphData.layout, {
+    responsive: true,
+    displayModeBar: true,
+    modeBarButtonsToRemove: ["lasso2d", "select2d"],
+    displaylogo: false,
+  });
+</script>
+
+</body>
+</html>
